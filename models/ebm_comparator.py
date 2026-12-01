@@ -30,15 +30,42 @@ def impute(train_df, *others):
     return [train_df.fillna(med)] + [o.fillna(med) for o in others]
 
 
-def train_ebm(features, labels, class_names, seed=0, **kwargs):
-    """Fit one EBM per superclass with InterpretML. Returns a dict name -> model."""
+# Settings chosen so one EBM trains in a few minutes on a free Colab CPU.
+# InterpretML's defaults (14 outer bags, 3 x n_features pairwise interactions,
+# one CPU core) take many hours with ~780 PTB-XL+ features. Report these
+# settings in Chapter 4.
+EBM_SETTINGS = {"outer_bags": 4, "interactions": 10, "max_bins": 256, "n_jobs": -1}
+
+
+def train_ebm(features, labels, class_names, seed=0, save_dir=None, **kwargs):
+    """Fit one EBM per superclass with InterpretML. Returns a dict name -> model.
+
+    If save_dir is given, each finished class is saved there at once
+    (ebm_<class>.pkl) and skipped on the next run, so a Colab disconnect
+    only loses the class in progress.
+    """
+    import pickle
+    import time
     from interpret.glassbox import ExplainableBoostingClassifier
+    settings = {**EBM_SETTINGS, **kwargs}
     models = {}
     for c, name in enumerate(class_names):
-        ebm = ExplainableBoostingClassifier(random_state=seed, **kwargs)
+        path = os.path.join(save_dir, f"ebm_{name}.pkl") if save_dir else None
+        if path and os.path.exists(path):
+            with open(path, "rb") as f:
+                models[name] = pickle.load(f)
+            print(f"  EBM for {name}: already trained, loaded")
+            continue
+        t0 = time.time()
+        print(f"  training EBM for {name} ...", flush=True)
+        ebm = ExplainableBoostingClassifier(random_state=seed, **settings)
         ebm.fit(features, labels[:, c])
         models[name] = ebm
-        print(f"  EBM trained for {name}")
+        if path:
+            os.makedirs(save_dir, exist_ok=True)
+            with open(path, "wb") as f:
+                pickle.dump(ebm, f)
+        print(f"  EBM for {name} done in {(time.time() - t0) / 60:.1f} min", flush=True)
     return models
 
 
