@@ -41,6 +41,15 @@ def rating_difference(ratings, n_boot=5000, seed=0):
     raters), so repeated ratings of the same case are not treated as independent.
     """
     df = ratings.copy()
+    df["rating"] = pd.to_numeric(df["rating"], errors="coerce")
+    df = df.dropna(subset=["rating"])
+    missing = {"real", "control"} - set(df["map_type"].unique())
+    if missing:
+        raise ValueError(
+            "No ratings found for the " + " and ".join(sorted(missing)) + " maps. "
+            "The rating forms are probably still blank: fill in the rating_1_to_5 "
+            "column of each rater's form (or set QUICK_TEST = True in the setup cell to test with "
+            "made-up ratings) and run the notebook again.")
     per_case = df.pivot_table(index="case_id", columns="map_type", values="rating", aggfunc="mean")
     d = (per_case["real"] - per_case["control"]).to_numpy()
     delta = float(df.loc[df.map_type == "real", "rating"].mean()
