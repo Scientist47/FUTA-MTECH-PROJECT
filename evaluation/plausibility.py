@@ -1,13 +1,22 @@
 """Clinical plausibility analysis (thesis Section 3.5.4, RQ3 and H3).
 
-Delta = mean rating of real maps - mean rating of control maps (Equation 4),
-with a 95% confidence interval; Jaccard overlap of rater-marked cells with
-the model's top-k cells; inter-rater agreement (weighted Cohen's kappa or
-Krippendorff's alpha).
+Each of the 60 study cases is shown once, with its real explanation map.
+Plausibility is the mean cardiologist rating (Equation 4),
+
+    P = (1 / (N * R)) * sum over cases n and raters r of s[n, r],
+
+with a 95% confidence interval that resamples cases. H3 is tested by comparing
+the per-case mean ratings with the scale midpoint (3 = "partly"). The module
+also gives the Jaccard overlap of rater-marked cells with the model's top-k
+cells and inter-rater agreement (weighted Cohen's kappa or Krippendorff's
+alpha).
+
+There are no control (randomised) maps in this design. The objective check
+that the maps depend on the model, which control maps would otherwise give,
+comes from the randomisation checks in notebook 05 (Table 4.8).
 
 Ratings are kept in a "long" table with one row per rater x map:
-    case_id, map_id, rater, map_type ('real' or 'control'), rating (1-5),
-    useful_in_practice ('Yes'/'No')
+    case_id, map_id, rater, rating (1-5), useful ('Yes'/'No')
 Rater data are collected only after HREC approval and are never committed.
 """
 import numpy as np
@@ -16,16 +25,15 @@ from sklearn.metrics import cohen_kappa_score
 
 
 def make_rating_packet(case_ids, seed=0):
-    """Blind the study: each case shown twice (real + control) in random order.
+    """Put the cases in a random order, one real map per case.
 
+    The random order stops cases of the same class appearing together.
     Returns (sheet, key). `sheet` (map_id, case_id) goes to the raters;
-    `key` (map_id, case_id, map_type) stays with you and is opened only at
-    analysis time.
+    `key` (map_id, case_id) maps booklet pages to cases.
     """
     rng = np.random.default_rng(seed)
-    rows = [(c, t) for c in case_ids for t in ("real", "control")]
-    order = rng.permutation(len(rows))
-    key = pd.DataFrame([rows[i] for i in order], columns=["case_id", "map_type"])
+    order = rng.permutation(len(case_ids))
+    key = pd.DataFrame({"case_id": [case_ids[i] for i in order]})
     key.insert(0, "map_id", [f"M{i + 1:03d}" for i in range(len(key))])
     sheet = key[["map_id", "case_id"]].copy()
     sheet["rating_1_to_5"] = ""
@@ -34,33 +42,33 @@ def make_rating_packet(case_ids, seed=0):
     return sheet, key
 
 
-def rating_difference(ratings, n_boot=5000, seed=0):
-    """Equation 4: Delta = mean(real) - mean(control), with a 95% CI.
+def mean_plausibility(ratings, midpoint=3, n_boot=5000, seed=0):
+    """Equation 4: mean rating of the real maps, with a 95% CI and the H3 test.
 
-    The CI resamples cases (each case keeps its real and control maps and all
-    raters), so repeated ratings of the same case are not treated as independent.
+    The CI resamples cases (each case keeps all its raters), so repeated
+    ratings of the same case are not treated as independent. H3 is tested
+    with a one-sided Wilcoxon signed-rank test of the per-case mean ratings
+    against `midpoint`.
     """
     df = ratings.copy()
     df["rating"] = pd.to_numeric(df["rating"], errors="coerce")
     df = df.dropna(subset=["rating"])
-    missing = {"real", "control"} - set(df["map_type"].unique())
-    if missing:
+    if df.empty:
         raise ValueError(
-            "No ratings found for the " + " and ".join(sorted(missing)) + " maps. "
-            "The rating forms are probably still blank: fill in the rating_1_to_5 "
-            "column of each rater's form (or set QUICK_TEST = True in the setup cell to test with "
-            "made-up ratings) and run the notebook again.")
-    per_case = df.pivot_table(index="case_id", columns="map_type", values="rating", aggfunc="mean")
-    d = (per_case["real"] - per_case["control"]).to_numpy()
-    delta = float(df.loc[df.map_type == "real", "rating"].mean()
-                  - df.loc[df.map_type == "control", "rating"].mean())
+            "No ratings found. The rating forms are probably still blank: fill in the "
+            "rating_1_to_5 column of each rater's form (or set QUICK_TEST = True in the "
+            "setup cell to test with made-up ratings) and run the notebook again.")
+    per_case = df.groupby("case_id")["rating"].mean().to_numpy()
     rng = np.random.default_rng(seed)
-    boots = [d[rng.integers(0, len(d), len(d))].mean() for _ in range(n_boot)]
+    boots = [per_case[rng.integers(0, len(per_case), len(per_case))].mean() for _ in range(n_boot)]
     lo, hi = np.percentile(boots, [2.5, 97.5])
     from scipy.stats import wilcoxon
-    p = float(wilcoxon(d).pvalue) if np.any(d != 0) else 1.0
-    return {"delta": delta, "ci_low": float(lo), "ci_high": float(hi),
-            "n_cases": int(len(d)), "wilcoxon_p": p}
+    diff = per_case - midpoint
+    p = float(wilcoxon(diff, alternative="greater").pvalue) if np.any(diff != 0) else 1.0
+    return {"mean": float(df["rating"].mean()), "ci_low": float(lo), "ci_high": float(hi),
+            "n_cases": int(len(per_case)), "n_ratings": int(len(df)),
+            "share_4_or_5": float((df["rating"] >= 4).mean()),
+            "midpoint": midpoint, "wilcoxon_p": p}
 
 
 def jaccard_overlap(rater_cells, model_grid, k=None):

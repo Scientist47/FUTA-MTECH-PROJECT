@@ -14,7 +14,7 @@ The aim of the study is to develop an explainable deep learning model for multi-
 |---|---|---|
 | **(a) Design** an explainable deep learning model | Residual 1D-CNN and CNN-BiLSTM with attention; class-weighted binary cross-entropy (Eq. 1); SHAP, Grad-CAM and attention explanations aligned to a 5-segment x 12-lead grid (Eq. 2); Explainable Boosting Machine (EBM) comparator | `models/`, `xai/` |
 | **(b) Implement** the model in (a) on PTB-XL and extend it to EchoNext | Preprocessing (100 Hz, 0.5 Hz high-pass, 50 Hz notch, per-lead z-score), patient-level folds (train 1-8, validate 9, test 10), five random seeds; retraining the 1D-CNN on EchoNext for structural heart disease | `data/`, `preprocessing/`, `training/` |
-| **(c) Evaluate** the model in (b) | Classification performance (macro-AUROC, F1, calibration) and external validation on PhysioNet/CinC 2021; faithfulness of the explanations (deletion and insertion AUC, Eq. 3, plus randomisation, stability, agreement and known-answer tests); clinical plausibility in a blinded cardiologist rating study (Eq. 4) | `evaluation/` |
+| **(c) Evaluate** the model in (b) | Classification performance (macro-AUROC, F1, calibration) and external validation on PhysioNet/CinC 2021; faithfulness of the explanations (deletion and insertion AUC, Eq. 3, plus randomisation, stability, agreement and known-answer tests); clinical plausibility in a blinded cardiologist rating study of the real maps (mean rating, Eq. 4), read alongside the randomisation checks | `evaluation/` |
 
 ## Repository layout
 
